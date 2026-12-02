@@ -6,13 +6,15 @@ from sqlalchemy.orm import Session
 
 import models
 import schemas
-from database import engine, get_db
+from database import engine, get_db, add_missing_columns
 import auth
+import lessons
 
 # Lifespan context: automatically create database tables on startup if they don't exist yet
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     models.Base.metadata.create_all(bind=engine)
+    add_missing_columns(engine)  # upgrades an existing users.db with any new columns
     yield
 
 app = FastAPI(
@@ -30,6 +32,11 @@ app.add_middleware(
     allow_methods=["*"],  # Allows GET, POST, PUT, DELETE, etc.
     allow_headers=["*"],  # Allows all headers including Authorization
 )
+
+# Lesson routes live in lessons.py. Like the auth routes, they work both with
+# and without the /api prefix (e.g. /lessons and /api/lessons).
+app.include_router(lessons.router)
+app.include_router(lessons.router, prefix="/api")
 
 @app.get("/")
 def root():

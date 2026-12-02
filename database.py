@@ -1,4 +1,4 @@
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 # 1. Location of our SQLite database file
@@ -24,3 +24,22 @@ def get_db():
         yield db
     finally:
         db.close()
+
+
+# 6. Small automatic upgrade for existing databases.
+# create_all() makes new tables, but never adds new columns to tables that already exist.
+# This adds any column the models have that the database file is missing, so an old
+# users.db keeps working (and keeps its data) after new fields are added to a model.
+# Only use it for new columns that are allowed to be empty (nullable).
+def add_missing_columns(bind=None):
+    bind = bind or engine
+    inspector = inspect(bind)
+    with bind.begin() as conn:
+        for table in Base.metadata.sorted_tables:
+            if not inspector.has_table(table.name):
+                continue
+            existing = {col["name"] for col in inspector.get_columns(table.name)}
+            for column in table.columns:
+                if column.name not in existing and column.nullable:
+                    col_type = column.type.compile(dialect=bind.dialect)
+                    conn.execute(text(f'ALTER TABLE "{table.name}" ADD COLUMN "{column.name}" {col_type}'))
