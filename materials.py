@@ -8,7 +8,7 @@ import re
 from collections import Counter
 from typing import List, Optional
 
-MAX_MATERIAL_BYTES = 50 * 1024 * 1024   # 50 MB per file
+MAX_MATERIAL_BYTES = 200 * 1024 * 1024  
 MAX_PAGES = 2000
 TEXT_PART_CHARS = 3000                  # plain-text files are split into "parts" of about this size
 
