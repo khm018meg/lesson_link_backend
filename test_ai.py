@@ -380,6 +380,43 @@ def test_ai():
     assert "too large" in get(h, new_lesson(h)["id"])["processingError"]
     print(" bad key, cut-off answer, rate limit (retried), request too large: all handled")
 
+    print("\n--- 12. Course material: the pages the teacher names reach the AI ---")
+    bio = client.post("/subjects", json={"name": "Biology"}, headers=h).json()
+    with TestSession() as db:
+        db.add(models.SubjectMaterial(subject_id=bio["id"], filename="Bio textbook.pdf", kind="pdf", page_count=3, pages=[
+            {"label": "40", "text": "Cells are the basic unit of life."},
+            {"label": "41", "text": "Chloroplasts capture light energy for photosynthesis."},
+            {"label": "42", "text": "Mitochondria release energy in respiration."},
+        ])); db.commit()
+    teacher_says = "Open your books on page 42. Chloroplasts capture light energy."
+
+    def lesson_in_subject():
+        lesson = client.post("/lessons", json={"title": "Energy in cells", "subjectId": bio["id"], "durationSeconds": 3}, headers=h).json()
+        client.put(f"/lessons/{lesson['id']}/audio", files={"file": ("r", make_wav(), "audio/wav")}, headers=h)
+        return get(h, lesson["id"])
+
+    set_mode("real")
+    fake = FakeAI(openai_replies=[(200, {"text": teacher_says})]).install()
+    done = lesson_in_subject()
+    assert done["processingStatus"] == "ready", done["processingError"]
+    content = json.loads(fake.claude_calls[0].content)["messages"][0]["content"]
+    assert "<course_material>" in content and "[Bio textbook.pdf, page 42]" in content
+    assert content.index("page 42]") < content.index("page 41]"), "the page the teacher named comes first"
+    assert "never guess a page number" in json.loads(fake.claude_calls[0].content)["system"]
+
+    set_mode("groq")
+    fake = FakeAI(groq_audio_replies=[(200, {"text": "x", "segments": [{"start": 0, "text": teacher_says, "no_speech_prob": 0.01}]})]).install()
+    done = lesson_in_subject()
+    assert done["processingStatus"] == "ready", done["processingError"]
+    for call in fake.groq_chat_calls:
+        assert "[Bio textbook.pdf, page 42]" in json.loads(call.content)["messages"][1]["content"]
+    assert all(n <= config.GROQ_TOKENS_PER_MINUTE for _, n in fake.groq_chat_log)
+
+    fake = FakeAI().install()
+    plain = get(h, new_lesson(h)["id"])  # a lesson with no subject: no material block
+    assert "<course_material>" not in json.loads(fake.groq_chat_calls[0].content)["messages"][1]["content"]
+    print(" Claude and Groq both get the named page first; Groq stays within its free limit; no subject = no material")
+
     print("\n ALL AI TESTS PASSED! \n")
 
 

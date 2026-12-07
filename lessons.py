@@ -39,6 +39,21 @@ def get_own_lesson(lesson_id: int, db: Session, user: models.User) -> models.Les
     return lesson
 
 
+def apply_subject(lesson_data: dict, db: Session, user: models.User) -> dict:
+    """If a subjectId is given, it must be one of the user's subjects; its name becomes `subject`."""
+    subject_id = lesson_data.get("subject_id")
+    if subject_id is not None:
+        subject = (
+            db.query(models.Subject)
+            .filter(models.Subject.id == subject_id, models.Subject.owner_id == user.id)
+            .first()
+        )
+        if subject is None:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="That subject wasn't found. Pick one of your subjects.")
+        lesson_data["subject"] = subject.name
+    return lesson_data
+
+
 @router.get("", response_model=List[schemas.LessonResponse])
 def list_lessons(
     db: Session = Depends(get_db),
@@ -60,7 +75,7 @@ def create_lesson(
     current_user: models.User = Depends(auth.get_current_user),
 ):
     """Saves a new lesson for the current user."""
-    lesson = models.Lesson(**lesson_in.model_dump(), owner_id=current_user.id)
+    lesson = models.Lesson(**apply_subject(lesson_in.model_dump(), db, current_user), owner_id=current_user.id)
     db.add(lesson)
     db.commit()
     db.refresh(lesson)
@@ -86,7 +101,7 @@ def update_lesson(
 ):
     """Changes only the fields that were sent, e.g. {"title": "New title"}."""
     lesson = get_own_lesson(lesson_id, db, current_user)
-    changes = lesson_in.model_dump(exclude_unset=True)
+    changes = apply_subject(lesson_in.model_dump(exclude_unset=True), db, current_user)
 
     # Don't allow clearing required fields by sending null
     for required in ("title", "subject", "flashcards", "quiz", "transcript"):

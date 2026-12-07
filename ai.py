@@ -297,7 +297,14 @@ Fill every field:
 - report.outline: 3-10 sections in the order they were taught; time = the [time] marker where the section starts.
 - report.actionItems: homework, deadlines, readings, exam dates or announcements that were explicitly mentioned; empty if none.
 - report.reviewTopics: 3-6 ideas the student should make sure they understand before an exam, based on what was emphasised.
-- report.furtherStudy: 2-5 related topics worth reading about next."""
+- report.furtherStudy: 2-5 related topics worth reading about next.
+
+Course material: if <course_material> excerpts are given (pages from the student's textbook, slides or notes):
+- Use them to understand the lesson and spell terms correctly, but the notes are about what was taught.
+- When the lecturer refers to a page, exercise or figure ("open page 42"), or a point clearly comes from an
+  excerpt, add the reference in the notes, e.g. "(p. 42)" or "(Biology textbook.pdf, p. 42)".
+- Put readings and exercises the lecturer assigned, with their page numbers, in report.actionItems.
+- Only cite pages that appear in the excerpts or that the lecturer said; never guess a page number."""
 
 
 class _CoreTerm(BaseModel):
@@ -369,15 +376,26 @@ def _about(title: str, subject: str, professor: Optional[str]) -> str:
     return f"Lesson: {title}\nSubject: {subject}" + (f"\nLecturer: {professor}" if professor else "")
 
 
+def material_budget_chars() -> int:
+    """How much course material fits next to the lesson: plenty for Claude, a little on Groq's free plan."""
+    if config.ai_provider() == "groq":
+        return min(3000, max(0, (config.GROQ_TOKENS_PER_MINUTE - 6500) * CHARS_PER_TOKEN))
+    return 40000
+
+
+def _material_block(excerpts: str) -> str:
+    return f"\n\n<course_material>\n{excerpts}\n</course_material>" if excerpts else ""
+
+
 def generate_notes(client: httpx.Client, segments: List[dict], title: str, subject: str,
-                   professor: Optional[str]) -> dict:
+                   professor: Optional[str], excerpts: str = "") -> dict:
     """Notes, flashcards, quiz and report in LessonLink's exact format, from the chosen provider."""
     if config.ai_provider() == "groq":
-        return _generate_notes_groq(client, segments, title, subject, professor)
-    return _generate_notes_claude(client, segments, title, subject, professor)
+        return _generate_notes_groq(client, segments, title, subject, professor, excerpts)
+    return _generate_notes_claude(client, segments, title, subject, professor, excerpts)
 
 
-def _generate_notes_claude(client, segments, title, subject, professor) -> dict:
+def _generate_notes_claude(client, segments, title, subject, professor, excerpts="") -> dict:
     about = _about(title, subject, professor)
     reply = _post(
         client, ANTHROPIC_MESSAGES_URL, "Claude",
@@ -392,7 +410,7 @@ def _generate_notes_claude(client, segments, title, subject, professor) -> dict:
             "system": NOTES_INSTRUCTIONS,
             "messages": [{
                 "role": "user",
-                "content": f"{about}\n\n<transcript>\n{transcript_as_text(segments)}\n</transcript>",
+                "content": f"{about}\n\n<transcript>\n{transcript_as_text(segments)}\n</transcript>{_material_block(excerpts)}",
             }],
             # Structured output: Claude's answer is guaranteed to match NOTES_SCHEMA
             "output_config": {"format": {"type": "json_schema", "schema": NOTES_SCHEMA}},
@@ -431,6 +449,7 @@ CONDENSE_INSTRUCTIONS = """You condense part of a lecture into dense study notes
 - Keep the [time] marker where each new topic starts, e.g. "[12:30] Photosynthesis: ...".
 - Keep key ideas, definitions, examples, formulas and names.
 - Keep every homework, deadline, reading, exam date or announcement, with exact dates.
+- Keep every page, exercise or figure number the lecturer mentions.
 - Plain text with short bullet points. Be as brief as possible without losing content."""
 
 
@@ -531,16 +550,19 @@ def _groq_condense(client, material: str, about: str, limit_chars: int) -> str:
     return material
 
 
-def _generate_notes_groq(client, segments, title, subject, professor) -> dict:
+def _generate_notes_groq(client, segments, title, subject, professor, excerpts="") -> dict:
     about = _about(title, subject, professor)
     transcript = transcript_as_text(segments)
     system = NOTES_INSTRUCTIONS + "\n\nOnly fill in the fields of the JSON format you are given."
+    extra = _material_block(excerpts)
     biggest = max(NOTES_A_MAX_TOKENS, NOTES_B_MAX_TOKENS)
-    limit_chars = (config.GROQ_TOKENS_PER_MINUTE - biggest - _tokens(system) - _tokens(about) - SAFETY_TOKENS) * CHARS_PER_TOKEN
+    limit_chars = (config.GROQ_TOKENS_PER_MINUTE - biggest - _tokens(system) - _tokens(about) - _tokens(extra) - SAFETY_TOKENS) * CHARS_PER_TOKEN
+    if limit_chars < 2000:
+        raise AIError("The course material leaves too little room on Groq's free plan. Try again without it.")
 
     material = _groq_condense(client, transcript, about, limit_chars)
     tag = "transcript" if material == transcript else "lesson_notes"
-    user = f"{about}\n\n<{tag}>\n{material}\n</{tag}>"
+    user = f"{about}\n\n<{tag}>\n{material}\n</{tag}>{extra}"
     props = NOTES_SCHEMA["properties"]
 
     try:

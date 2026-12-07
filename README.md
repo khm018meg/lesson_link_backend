@@ -113,6 +113,11 @@ FastAPI provides an interactive web interface to test your API directly in your 
 | `DELETE` | `/lessons/{id}` | Delete a lesson (and its recording) | **Yes** |
 | `PUT` | `/lessons/{id}/audio` | Upload the lesson's recording (form field `file`, max 500 MB) | **Yes** |
 | `GET` | `/lessons/{id}/audio` | Download/stream the recording | **Yes** |
+| `GET` | `/subjects` | Your subjects with their material files | **Yes** |
+| `POST` | `/subjects` | Add a subject (`{"name": "Biology"}`) | **Yes** |
+| `PATCH` / `DELETE` | `/subjects/{id}` | Rename / delete a subject (its lessons are kept) | **Yes** |
+| `POST` | `/subjects/{id}/materials` | Upload course material: PDF or .txt/.md (form field `file`, max 50 MB) | **Yes** |
+| `DELETE` | `/subjects/{id}/materials/{materialId}` | Remove a material file | **Yes** |
 | `POST` | `/lessons/{id}/notes` | Make (or remake) the AI notes, flashcards, quiz and report | **Yes** |
 | `GET` | `/ai/status` | Whether AI notes are set up: `real`, `test` or `off` | No |
 
@@ -212,4 +217,17 @@ around 5-10 minutes. Check Groq's data policy before using it for other people's
 Tests (no AI service is called, free):
 ```bash
 uv run python test_ai.py
+```
+
+## Subjects and course material
+
+Users choose their subjects on first sign-in and can upload course material for each (textbook,
+slides, notes). Only the text is kept, page by page, with the page numbers printed in the book when
+the PDF has them. When notes are made for a lesson in that subject, the pages the teacher named
+("open page 42", "стр. 42", "42-sahifa") and the pages most related to the lesson are given to the
+AI, so the notes can cite them. Code: `subjects.py` (routes) and `materials.py` (reading files,
+picking pages). Reading PDFs needs `uv add pypdf`.
+
+```bash
+uv run python test_subjects.py
 ```

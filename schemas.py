@@ -77,6 +77,7 @@ class CamelModel(BaseModel):
 # Schema for creating a lesson (POST /lessons)
 class LessonCreate(CamelModel):
     title: str = Field(min_length=1, max_length=200)
+    subject_id: Optional[int] = None         # one of your subjects; its name is used as `subject`
     subject: str = Field(default="General", min_length=1, max_length=100)
     subject_color: Optional[str] = None
     professor: Optional[str] = None
@@ -95,6 +96,7 @@ class LessonCreate(CamelModel):
 # and only the fields you send get changed.
 class LessonUpdate(CamelModel):
     title: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    subject_id: Optional[int] = None
     subject: Optional[str] = Field(default=None, min_length=1, max_length=100)
     subject_color: Optional[str] = None
     professor: Optional[str] = None
@@ -131,3 +133,44 @@ class AiStatusResponse(CamelModel):
     provider: Optional[Literal["groq", "premium"]] = None
     transcribe_model: Optional[str] = None
     notes_model: Optional[str] = None
+
+
+# ----------------- SUBJECT SCHEMAS -----------------
+class SubjectCreate(CamelModel):
+    name: str = Field(min_length=1, max_length=60)
+    color: Optional[str] = Field(default=None, max_length=20)
+
+    @field_validator("name")
+    @classmethod
+    def tidy_name(cls, v: str) -> str:
+        v = " ".join(v.split())
+        if not v:
+            raise ValueError("Enter a subject name")
+        return v
+
+
+class SubjectUpdate(CamelModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=60)
+    color: Optional[str] = Field(default=None, max_length=20)
+
+    @field_validator("name")
+    @classmethod
+    def tidy_name(cls, v):
+        return " ".join(v.split()) if v is not None else v
+
+
+# A material file as listed to the frontend (its text stays on the server)
+class MaterialResponse(CamelModel):
+    id: int
+    filename: str
+    kind: str
+    page_count: int
+    created_at: datetime
+
+
+class SubjectResponse(CamelModel):
+    id: int
+    name: str
+    color: Optional[str] = None
+    created_at: datetime
+    materials: List[MaterialResponse] = Field(default_factory=list)

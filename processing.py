@@ -16,6 +16,7 @@ import ai
 import config
 import models
 import database
+import materials
 import storage
 
 log = logging.getLogger("lessonlink.processing")
@@ -56,6 +57,12 @@ def run_lesson_processing(lesson_id: int) -> None:
             return
 
         title, subject, professor = lesson.title, lesson.subject, lesson.professor
+        # The subject's course material (only its text), for page references in the notes
+        material_files = []
+        if lesson.subject_id:
+            subject_row = db.get(models.Subject, lesson.subject_id)
+            if subject_row is not None and subject_row.owner_id == lesson.owner_id:
+                material_files = [{"filename": m.filename, "pages": m.pages} for m in subject_row.materials]
         total_seconds = lesson.duration_seconds
         audio = storage.audio_path(lesson.owner_id, lesson.audio_filename) if lesson.audio_filename else None
         if audio is None or not audio.is_file():
@@ -81,8 +88,11 @@ def run_lesson_processing(lesson_id: int) -> None:
             time.sleep(TEST_MODE_DELAY_SECONDS)
             notes = ai.test_mode_notes(title)
         else:
+            excerpts = materials.select_excerpts(
+                ai.transcript_as_text(transcript), material_files, ai.material_budget_chars()
+            ) if material_files else ""
             with ai.make_client() as client:
-                notes = ai.generate_notes(client, transcript, title, subject, professor)
+                notes = ai.generate_notes(client, transcript, title, subject, professor, excerpts)
 
         _save(
             db, lesson_id,

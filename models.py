@@ -25,6 +25,45 @@ class User(Base):
 
     # All lessons recorded by this user. Deleting a user deletes their lessons too.
     lessons = relationship("Lesson", back_populates="owner", cascade="all, delete-orphan")
+    subjects = relationship("Subject", back_populates="owner", cascade="all, delete-orphan")
+
+
+class Subject(Base):
+    """
+    A subject the user studies (chosen when they first sign in), e.g. "Biology".
+    Course material (textbook, slides, notes) can be added to it; the AI uses the relevant
+    pages when making notes, so "as on page 42" becomes a real page reference.
+    """
+    __tablename__ = "subjects"
+
+    id = Column(Integer, primary_key=True, index=True)
+    owner_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    name = Column(String, nullable=False)
+    color = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+    owner = relationship("User", back_populates="subjects")
+    materials = relationship("SubjectMaterial", back_populates="subject", cascade="all, delete-orphan",
+                             order_by="SubjectMaterial.id")
+
+
+class SubjectMaterial(Base):
+    """
+    One file of course material for a subject. Only its text is kept, page by page:
+    pages = [{"label": "42", "text": "..."}] (label = the page number printed in the book when the
+    PDF has one, otherwise its position).
+    """
+    __tablename__ = "subject_materials"
+
+    id = Column(Integer, primary_key=True, index=True)
+    subject_id = Column(Integer, ForeignKey("subjects.id"), nullable=False, index=True)
+    filename = Column(String, nullable=False)
+    kind = Column(String, nullable=False)          # "pdf" or "text"
+    pages = Column(JSON, nullable=False, default=list)
+    page_count = Column(Integer, nullable=False, default=0)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+    subject = relationship("Subject", back_populates="materials")
 
 
 class Lesson(Base):
@@ -39,6 +78,7 @@ class Lesson(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     owner_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    subject_id = Column(Integer, ForeignKey("subjects.id"), nullable=True, index=True)  # one of the user's subjects
 
     title = Column(String, nullable=False)
     subject = Column(String, nullable=False, default="General")

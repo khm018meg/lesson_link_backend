@@ -12,6 +12,7 @@ import schemas
 from database import SessionLocal, engine, get_db, add_missing_columns
 import auth
 import lessons
+import subjects
 import processing
 
 # Lifespan context: automatically create database tables on startup if they don't exist yet
@@ -53,6 +54,8 @@ app.add_middleware(
 # and without the /api prefix (e.g. /lessons and /api/lessons).
 app.include_router(lessons.router)
 app.include_router(lessons.router, prefix="/api")
+app.include_router(subjects.router)
+app.include_router(subjects.router, prefix="/api")
 
 @app.get("/")
 def root():
