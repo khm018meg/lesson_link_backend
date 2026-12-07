@@ -6,3 +6,6 @@ uploads/
 .idea/
 .vscode/
 .DS_Store
+
+# Secrets (API keys, login signing key). .env.example is safe to commit.
+.env

@@ -6,11 +6,12 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 from database import get_db
+import config
 import models
 
-# Secret key used to sign and verify JWT tokens.
-# Keep this secret in real projects!
-SECRET_KEY = "lessonlink_secret_key_change_in_production_super_secret"
+# Secret key used to sign and verify JWT tokens. It comes from the .env file
+# (created automatically on first start), so it is never stored in the code or in Git.
+SECRET_KEY = config.JWT_SECRET_KEY
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24  # Token valid for 24 hours
 
@@ -31,10 +32,14 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     Compares a plain text password with the stored bcrypt hash.
     Returns True if they match, False otherwise.
     """
-    return bcrypt.checkpw(
-        plain_password.encode("utf-8"),
-        hashed_password.encode("utf-8")
-    )
+    try:
+        return bcrypt.checkpw(
+            plain_password.encode("utf-8"),
+            hashed_password.encode("utf-8")
+        )
+    except ValueError:
+        # bcrypt refuses passwords over 72 bytes; such a password can never match
+        return False
 
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
     """

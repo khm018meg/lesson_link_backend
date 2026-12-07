@@ -8,12 +8,14 @@ import os
 import uuid
 from typing import List
 
-from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Response, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 import auth
+import config
 import models
+import processing
 import schemas
 import storage
 from database import get_db
@@ -121,6 +123,7 @@ def delete_lesson(
 @router.put("/{lesson_id}/audio", response_model=schemas.LessonResponse)
 async def upload_audio(
     lesson_id: int,
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(..., description="The lesson recording"),
     db: Session = Depends(get_db),
     current_user: models.User = Depends(auth.get_current_user),
@@ -128,6 +131,7 @@ async def upload_audio(
     """
     Uploads (or replaces) the recording for a lesson.
     Send it as multipart form data with the file in a field called "file".
+    If AI notes are set up, making notes starts automatically in the background.
     """
     lesson = get_own_lesson(lesson_id, db, current_user)
 
@@ -168,8 +172,46 @@ async def upload_audio(
     lesson.audio_filename = final_name
     lesson.audio_mime_type = mime
     lesson.audio_size = size
+    start_notes = config.ai_mode() != "off" and lesson.processing_status not in processing.BUSY_STATUSES
+    if start_notes:
+        lesson.processing_status = "queued"
+        lesson.processing_error = None
     db.commit()
     db.refresh(lesson)
+    if start_notes:
+        background_tasks.add_task(processing.run_lesson_processing, lesson.id)
+    return lesson
+
+
+# ----------------- AI NOTES -----------------
+
+@router.post("/{lesson_id}/notes", response_model=schemas.LessonResponse, status_code=status.HTTP_202_ACCEPTED)
+def make_notes(
+    lesson_id: int,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.get_current_user),
+):
+    """
+    Starts making (or re-making) the AI notes, flashcards, quiz and report for a lesson.
+    Returns straight away; poll GET /lessons/{id} and watch processingStatus.
+    """
+    lesson = get_own_lesson(lesson_id, db, current_user)
+    if not lesson.audio_filename:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="This lesson has no recording to make notes from.")
+    if config.ai_mode() == "off":
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=config.AI_SETUP_HELP,
+        )
+    if lesson.processing_status in processing.BUSY_STATUSES:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Notes for this lesson are already being made.")
+
+    lesson.processing_status = "queued"
+    lesson.processing_error = None
+    db.commit()
+    db.refresh(lesson)
+    background_tasks.add_task(processing.run_lesson_processing, lesson.id)
     return lesson
 
 

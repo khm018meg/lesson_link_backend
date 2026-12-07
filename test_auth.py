@@ -86,13 +86,34 @@ def test_full_auth_flow():
     assert profile["email"] == "alice@school.edu"
     print(" Protected route granted access! User Profile:", profile)
 
-    print("\n--- 9. Testing Listing Users (/users) ---")
-    users_res = client.get("/users")
-    assert users_res.status_code == 200
-    all_users = users_res.json()
-    print(f" Database currently contains {len(all_users)} user(s):")
-    for u in all_users:
-        print(f"   - ID: {u['id']}, Username: {u['username']}, Role: {u['role']}")
+    print("\n--- 9. The user list is no longer public ---")
+    assert client.get("/users").status_code == 404
+    print(" /users is gone (it exposed everyone's email)")
+
+    print("\n--- 10. Sign-up rules are checked by the backend ---")
+    bad_cases = [
+        ({"username": "ab", "email": "x1@school.edu", "password": "password123"}, "Username"),
+        ({"username": "bob", "email": "not-an-email", "password": "password123"}, "valid email"),
+        ({"username": "bob", "email": "bob@school.edu", "password": "short"}, "at least 8"),
+        ({"username": "bob", "email": "bob@school.edu", "password": "x" * 73}, "too long"),
+        ({"username": "bob", "email": "bob@school.edu", "password": "password123", "role": "admin"}, None),
+    ]
+    for payload, expected in bad_cases:
+        res = client.post("/auth/register", json=payload)
+        assert res.status_code == 422, (payload, res.text)
+        if expected:
+            assert expected in res.text, (expected, res.text)
+    print(" Short usernames, bad emails, short/long passwords and unknown roles are refused (422)")
+
+    dup = client.post("/auth/register", json={"username": "alice2", "email": "ALICE@School.edu", "password": "password123"})
+    assert dup.status_code == 400 and dup.json()["detail"] == "Email already registered"
+    print(" Email check ignores upper/lower case")
+
+    res = client.post("/auth/login", json={"username": "Alice@SCHOOL.edu", "password": "password123"})
+    assert res.status_code == 200
+    res = client.post("/auth/login", json={"username": "alice_student", "password": "y" * 100})
+    assert res.status_code == 401
+    print(" Login by email ignores case; a 100-character password gets a normal 'incorrect' answer")
 
     print("\n ALL TESTS PASSED SUCCESSFULLY! \n")
 

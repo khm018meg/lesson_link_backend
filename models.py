@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Column, Date, DateTime, ForeignKey, Integer, String
+from sqlalchemy import JSON, Boolean, Column, Date, DateTime, ForeignKey, Integer, String
 from sqlalchemy.orm import relationship
 
 from database import Base
@@ -55,11 +55,18 @@ class Lesson(Base):
     audio_mime_type = Column(String, nullable=True)
     audio_size = Column(Integer, nullable=True)       # bytes
 
+    # AI processing: None (not started), "queued", "transcribing", "writing_notes", "ready" or "failed"
+    processing_status = Column(String, nullable=True)
+    processing_error = Column(String, nullable=True)
+    notes_generated_at = Column(DateTime(timezone=True), nullable=True)
+    notes_test_mode = Column(Boolean, nullable=True)  # True = sample notes made in test mode, not by the AI
+
     summary = Column(JSON, nullable=True)        # {headline, keyPoints, coreTerms}
     cornell_notes = Column(JSON, nullable=True)  # {cues: [...], summary}
     flashcards = Column(JSON, nullable=False, default=list)
     quiz = Column(JSON, nullable=False, default=list)
     transcript = Column(JSON, nullable=False, default=list)
+    report = Column(JSON, nullable=True)         # {overview, outline, actionItems, reviewTopics, furtherStudy}
 
     created_at = Column(DateTime(timezone=True), nullable=False, default=utc_now)
     updated_at = Column(DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)

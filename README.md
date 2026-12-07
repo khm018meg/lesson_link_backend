@@ -106,7 +106,6 @@ FastAPI provides an interactive web interface to test your API directly in your 
 | `POST` | `/auth/register` | Register a new user (`student` or `teacher`) | No |
 | `POST` | `/auth/login` | Log in with username/email & password, receive JWT token | No |
 | `GET` | `/auth/me` | Fetch currently logged-in user profile | **Yes** (`Authorization: Bearer <token>`) |
-| `GET` | `/users` | List all users (helper for testing during development) | No |
 | `GET` | `/lessons` | List your lessons, newest first | **Yes** |
 | `POST` | `/lessons` | Save a new lesson (only `title` is required) | **Yes** |
 | `GET` | `/lessons/{id}` | Get one lesson with all its notes | **Yes** |
@@ -114,6 +113,8 @@ FastAPI provides an interactive web interface to test your API directly in your 
 | `DELETE` | `/lessons/{id}` | Delete a lesson (and its recording) | **Yes** |
 | `PUT` | `/lessons/{id}/audio` | Upload the lesson's recording (form field `file`, max 500 MB) | **Yes** |
 | `GET` | `/lessons/{id}/audio` | Download/stream the recording | **Yes** |
+| `POST` | `/lessons/{id}/notes` | Make (or remake) the AI notes, flashcards, quiz and report | **Yes** |
+| `GET` | `/ai/status` | Whether AI notes are set up: `real`, `test` or `off` | No |
 
 All routes also work with an `/api` prefix (e.g. `/api/lessons`). Users can only see and change their own lessons.
 
@@ -172,4 +173,43 @@ const response = await fetch("http://127.0.0.1:8000/auth/me", {
   }
 });
 const userProfile = await response.json();
+```
+
+## Settings & secrets (`.env`)
+
+Secrets are kept in a file called `.env` in this folder, never in the code. Git ignores it.
+Copy `.env.example` to `.env` to see every setting. If there's no `JWT_SECRET_KEY`, one is
+created and saved to `.env` automatically the first time the server starts.
+
+## AI notes
+
+After a recording is uploaded, the backend makes notes in the background
+(code in `ai.py` and `processing.py`):
+
+1. **Transcription:** the recording becomes text. Long recordings are cut into 10-minute
+   pieces first, which needs **ffmpeg**. Easiest, with no admin rights: `uv add imageio-ffmpeg`
+   (a Python package that includes ffmpeg). Or install it system-wide with `brew install ffmpeg`.
+   Without ffmpeg, only recordings under about 24 MB can be transcribed.
+2. **Notes:** summary, key terms, Cornell notes, flashcards, quiz and a lesson report
+   (outline, homework/deadlines, review topics, further study).
+
+Each lesson's `processingStatus` goes `queued` → `transcribing` → `writing_notes` → `ready`
+(or `failed`, with a message in `processingError`).
+
+Choose how in `.env` (see `.env.example`):
+
+| Option | Set in `.env` | Services | Cost |
+|--------|---------------|----------|------|
+| off | nothing | Recordings are saved; notes don't start | free |
+| test | `AI_TEST_MODE=true` | Clearly-labelled sample notes, nothing sent anywhere | free |
+| groq | `GROQ_API_KEY` | Groq: Whisper (exact timestamps) + `openai/gpt-oss-120b` | free plan |
+| premium | `OPENAI_API_KEY` + `ANTHROPIC_API_KEY` | OpenAI `gpt-transcribe` + Claude `claude-sonnet-5-5` | paid per lesson |
+
+On Groq's free plan the notes model allows about 8,000 tokens per minute, so long lectures
+are condensed in steps and the backend paces its requests. A 1-hour lecture can take
+around 5-10 minutes. Check Groq's data policy before using it for other people's lectures.
+
+Tests (no AI service is called, free):
+```bash
+uv run python test_ai.py
 ```

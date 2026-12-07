@@ -1,15 +1,48 @@
 from datetime import date as Date, datetime
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+import re
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic.alias_generators import to_camel
+from typing import Literal
+
+EMAIL_PATTERN = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{3,30}$")
 
 # Schema for incoming data when registering a new user
 class UserRegister(BaseModel):
     username: str
     email: str
     password: str
-    role: Optional[str] = "student"  # default to 'student', can also be 'teacher'
+    role: Literal["student", "teacher"] = "student"
+
+    # These checks match the ones on the sign-up page, so nobody can skip them
+    # by calling the API directly.
+    @field_validator("username")
+    @classmethod
+    def check_username(cls, v: str) -> str:
+        v = v.strip()
+        if not USERNAME_PATTERN.match(v):
+            raise ValueError("Username must be 3-30 characters: letters, numbers, dots, dashes or underscores")
+        return v
+
+    @field_validator("email")
+    @classmethod
+    def check_email(cls, v: str) -> str:
+        v = v.strip().lower()
+        if len(v) > 254 or not EMAIL_PATTERN.match(v):
+            raise ValueError("Enter a valid email address")
+        return v
+
+    @field_validator("password")
+    @classmethod
+    def check_password(cls, v: str) -> str:
+        if len(v) < 8:
+            raise ValueError("Password must be at least 8 characters")
+        if len(v.encode("utf-8")) > 72:
+            raise ValueError("Password is too long (maximum 72 characters)")
+        return v
 
 # Schema for incoming data when logging in
 class UserLogin(BaseModel):
@@ -80,8 +113,21 @@ class LessonUpdate(CamelModel):
 # The audio file itself is downloaded separately from GET /lessons/{id}/audio.
 class LessonResponse(LessonCreate):
     id: int
+    report: Optional[Dict[str, Any]] = None
+    processing_status: Optional[str] = None   # None, queued, transcribing, writing_notes, ready, failed
+    processing_error: Optional[str] = None
+    notes_generated_at: Optional[datetime] = None
+    notes_test_mode: Optional[bool] = None
     has_audio: bool = False
     audio_mime_type: Optional[str] = None
     audio_size: Optional[int] = None
     created_at: datetime
     updated_at: datetime
+
+
+# What GET /ai/status returns: whether AI notes are set up
+class AiStatusResponse(CamelModel):
+    mode: Literal["real", "test", "off"]
+    provider: Optional[Literal["groq", "premium"]] = None
+    transcribe_model: Optional[str] = None
+    notes_model: Optional[str] = None
