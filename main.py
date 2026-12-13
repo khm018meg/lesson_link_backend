@@ -77,8 +77,8 @@ def register_user(user_in: schemas.UserRegister, db: Session = Depends(get_db)):
     3. Hashes the password securely.
     4. Saves the user to SQLite database.
     """
-    # Check if username is already taken
-    existing_user = db.query(models.User).filter(models.User.username == user_in.username).first()
+    # Check if username is already taken (ignoring case, so "Sam" and "sam" can't both exist)
+    existing_user = db.query(models.User).filter(func.lower(models.User.username) == user_in.username.lower()).first()
     if existing_user:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -119,11 +119,14 @@ def login_user(login_data: schemas.UserLogin, db: Session = Depends(get_db)):
     2. Verifies the password using bcrypt.
     3. Creates and returns a JWT access token.
     """
-    # Allow login with either username or email
+    # Allow login with either username or email, ignoring case.
+    # An exact username match wins (older accounts may differ only by case).
     identifier = login_data.username.strip()
-    user = db.query(models.User).filter(
-        (models.User.username == identifier) | (func.lower(models.User.email) == identifier.lower())
-    ).first()
+    user = db.query(models.User).filter(models.User.username == identifier).first()
+    if user is None:
+        user = db.query(models.User).filter(
+            (func.lower(models.User.username) == identifier.lower()) | (func.lower(models.User.email) == identifier.lower())
+        ).first()
 
     if not user or not auth.verify_password(login_data.password, user.hashed_password):
         raise HTTPException(
